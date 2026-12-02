@@ -86,8 +86,8 @@
         <text class="fixed-tip">
           AI 优化会将提示词发送至硅基流动，不消耗项目积分。
         </text>
-        <button v-if="!costQuote" @click="refreshQuote">
-          报价加载中或失败，点击重试
+        <button class="quote-retry" v-if="!costQuote" @click="refreshQuote">
+          获取费用预估 · 点击重试
         </button>
       </app-config-card>
     </view>
@@ -490,6 +490,26 @@ const goLibrary = () => {
 </script>
 
 <style scoped lang="scss">
+.quote-retry {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: auto;
+  margin: 12rpx 0;
+  padding: 8rpx 16rpx;
+  border: 1rpx solid #e7d4b7;
+  border-radius: 10rpx;
+  background: #fbf4e9;
+  color: #89663e;
+  font-size: 22rpx;
+  line-height: 1.5;
+
+  &::after {
+    border: 0;
+  }
+}
+
+
 .flow-body {
   @include flow-body(2);
 }

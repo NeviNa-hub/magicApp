@@ -40,7 +40,7 @@ const useImageUpload = (onUploaded) => {
 
   // 上传已选择的图片；失败后保留图片供重试。
   const retryUpload = async () => {
-    if (!pendingImage || isUploading.value) return;
+    if (!pendingImage || isUploading.value || isChoosing.value) return;
     const current = ++generation;
     controller = new AbortController();
     isUploading.value = true;
@@ -74,16 +74,14 @@ const useImageUpload = (onUploaded) => {
 
   // 选择并校验图片后开始上传。
   const chooseImage = async () => {
-    if (isUploading.value) return;
+    if (isUploading.value || isChoosing.value) return;
     isChoosing.value = true;
-    isUploading.value = true;
     const current = ++generation;
     try {
       const image = await chooseSingleImage();
       if (current !== generation) return;
       isChoosing.value = false;
       pendingImage = image;
-      isUploading.value = false;
       await retryUpload();
     } catch (error) {
       if (current === generation && !String(error?.errMsg || "").includes("cancel")) {
