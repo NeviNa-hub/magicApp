@@ -13,6 +13,7 @@ const DEFAULT_DEBOUNCE = 2000; // 停止输入 3 秒后请求报价。
  */
 const useCreationQuote = ({ getParams, delay = DEFAULT_DEBOUNCE }) => {
   const quote = ref(null);
+  const quoteStatus = ref("waiting");
 
   let timer = null;
   let controller = null;
@@ -29,14 +30,18 @@ const useCreationQuote = ({ getParams, delay = DEFAULT_DEBOUNCE }) => {
   const fetchQuote = async (sequence, params) => {
     timer = null;
     controller = new AbortController();
+    quoteStatus.value = "loading";
     try {
       const data = await getCreationQuote(params, {
         signal: controller.signal,
       });
       if (!isDisposed && sequence === requestSequence) {
         quote.value = data;
+        quoteStatus.value = "ready";
       }
     } catch {
+      if (!isDisposed && sequence === requestSequence)
+        quoteStatus.value = "error";
       // 报价失败时保留空状态，页面可手动重试。
     } finally {
       if (sequence === requestSequence) {
@@ -57,6 +62,7 @@ const useCreationQuote = ({ getParams, delay = DEFAULT_DEBOUNCE }) => {
     controller = null;
     pendingKey = key;
     quote.value = null;
+    quoteStatus.value = "waiting";
     const sequence = requestSequence;
     const params = JSON.parse(key);
     timer = setTimeout(() => fetchQuote(sequence, params), delay);
@@ -72,7 +78,7 @@ const useCreationQuote = ({ getParams, delay = DEFAULT_DEBOUNCE }) => {
     pendingKey = null;
   });
 
-  return { quote, refreshQuote: scheduleQuote };
+  return { quote, quoteStatus, refreshQuote: scheduleQuote };
 };
 
 export default useCreationQuote;

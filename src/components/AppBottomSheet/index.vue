@@ -164,8 +164,15 @@ const handleMaskTap = () => {
 }
 
 .sheet-footer {
+  display: flex;
+  flex-direction: column;
   flex-shrink: 0;
   gap: 16rpx;
   padding-top: 24rpx;
+
+  > :deep(.app-flow-button) {
+    flex: none;
+    min-height: $tap-size;
+  }
 }
 </style>

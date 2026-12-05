@@ -32,15 +32,21 @@
             <!-- #endif -->
             随机意象
           </button>
-          <text @click="prompt = ''">清空</text>
+          <button @click="prompt = ''">清空</button>
+          <view class="prompt-cost">
+            <text v-if="costQuote">预计 {{ generationCost }} 积分</text>
+            <button v-else-if="quoteStatus === 'error'" @click="refreshQuote">
+              费用获取失败 · 重试
+            </button>
+            <text v-else>
+              {{ quoteStatus === "loading" ? "费用计算中…" : "费用待估算" }}
+            </text>
+          </view>
         </view>
         <text class="fixed-tip">
           AI 优化会将提示词发送至硅基流动，不消耗项目积分。
         </text>
       </app-config-card>
-      <button class="quote-retry" v-if="!costQuote" @click="refreshQuote">
-        获取费用预估 · 点击重试
-      </button>
 
       <app-config-card index="贰" title="灵感引线">
         <view class="suggestions">
@@ -85,11 +91,12 @@
       </app-flow-button>
       <app-flow-button
         block
+        class="next-step-button"
         :loading="isSubmitting || isAssistantLoading"
         :disabled="!costQuote || isOptimizing || isAssistantLoading"
         @click="handleSubmit"
       >
-        {{ isSubmitting ? "任务创建中…" : "下一步：完善创作 →" }}
+        {{ nextStepText }}
       </app-flow-button>
     </template>
 
@@ -106,32 +113,46 @@
         class="image-assistant-dialog"
         title="创作助手"
         placement="center"
+        show-close
         @close="assistantQuestion = null"
       >
         <text class="assistant-question">{{ assistantQuestion.question }}</text>
         <view class="assistant-options">
           <button
-            v-for="option in assistantQuestion.options"
+            v-for="(option, index) in assistantQuestion.options"
             :key="option"
-            @tap="applyAssistantChoice(option)"
+            :class="{ 'is-selected': selectedAssistantOption === option }"
+            @tap="selectedAssistantOption = option"
           >
-            {{ option }}
+            {{ index + 1 }}. {{ option }}
           </button>
-          <button @tap="isOtherChoice = true">其他</button>
         </view>
-        <view v-if="isOtherChoice" class="assistant-custom">
+        <view
+          class="assistant-custom"
+          :class="{ 'is-selected': selectedAssistantOption === '__custom__' }"
+        >
+          <button
+            class="assistant-custom-title"
+            @tap="selectedAssistantOption = '__custom__'"
+          >
+            3. 其他
+          </button>
           <input
             v-model="customChoice"
+            @focus="selectedAssistantOption = '__custom__'"
             maxlength="60"
             placeholder="自行输入补充的细节"
           />
-          <button
-            :disabled="!customChoice.trim()"
-            @tap="applyAssistantChoice(customChoice)"
-          >
-            使用补充内容
-          </button>
         </view>
+        <template #footer>
+          <app-flow-button
+            block
+            :disabled="!assistantAnswer.trim()"
+            @click="applyAssistantChoice(assistantAnswer)"
+          >
+            确认并继续
+          </app-flow-button>
+        </template>
       </app-bottom-sheet>
       <confirm-generation-dialog
         v-if="confirmVisible"
@@ -148,10 +169,22 @@
         @confirm="confirmGenerate"
       >
         <view v-if="assistantChoice" class="assistant-summary">
-          <text>画风 {{ selectedStyle }} · 画幅 {{ draft.ratio || "1:1" }}</text>
-          <text>{{ assistantChoice.question }}</text>
-          <text>我的选择：{{ assistantChoice.answer}}</text>
-          <text>最终提示词：{{ prompt }}</text>
+          <view class="assistant-summary-meta">
+            <text>{{ selectedStyle }}</text>
+            <text>{{ draft.ratio || "1:1" }}</text>
+          </view>
+          <view class="assistant-summary-section">
+            <text class="assistant-summary-label">
+            {{assistantChoice.question}}
+            </text>
+            <text class="assistant-summary-answer">
+            {{assistantChoice.answer}}
+            </text>
+          </view>
+          <view class="assistant-summary-section">
+            <text class="assistant-summary-label">最终提示词</text>
+            <text class="assistant-summary-prompt">{{ prompt }}</text>
+          </view>
           <view class="assistant-summary-actions">
             <button @tap="reopenAssistant">修改选择</button>
             <button v-if="!costQuote" @tap="refreshQuote">重新获取费用</button>
@@ -274,8 +307,20 @@ const draft = ref(readCreationDraft(DRAFT_KEYS.image) || {});
 const isAssistantLoading = ref(false);
 const assistantQuestion = ref(null);
 const assistantChoice = ref(null);
-const isOtherChoice = ref(false);
 const customChoice = ref("");
+const selectedAssistantOption = ref("");
+const assistantAnswer = computed(() =>
+  selectedAssistantOption.value === "__custom__"
+    ? customChoice.value
+    : selectedAssistantOption.value,
+);
+const nextStepText = computed(() =>
+  isSubmitting.value
+    ? "创建中…"
+    : isAssistantLoading.value
+      ? "构思中…"
+      : "下一步：完善创作 →",
+);
 let assistantController = null;
 let assistantBasePrompt = "";
 let lastAssistantQuestion = null;
@@ -331,7 +376,11 @@ const isRefreshingStatus = ref(false);
 const taskResultUrl = ref("");
 const taskRetryCost = ref(0);
 
-const { quote: costQuote, refreshQuote } = useCreationQuote({
+const {
+  quote: costQuote,
+  quoteStatus,
+  refreshQuote,
+} = useCreationQuote({
   getParams: () => {
     prompt.value = normalizePromptInput(prompt.value, promptLimit);
     return {
@@ -528,8 +577,8 @@ const handleSubmit = async () => {
     }
     lastAssistantQuestion = result;
     assistantQuestion.value = result;
-    isOtherChoice.value = false;
     customChoice.value = "";
+    selectedAssistantOption.value = "";
   } catch (error) {
     if (!isApiError(error) && !assistantController.signal.aborted)
       uni.showToast({ title: "创作助手暂不可用，请重试", icon: "none" });
@@ -673,42 +722,29 @@ onShow(() => {
   display: flex;
   flex-direction: column;
   gap: 16rpx;
-
-  button {
-    margin: 0;
-    padding: 12rpx 20rpx;
-    border: 1rpx solid #e7d4b7;
-    border-radius: 12rpx;
-    background: #fbf4e9;
-    color: #89663e;
-    font-size: 24rpx;
-    line-height: 1.5;
-  }
-
-  input {
-    padding: 16rpx;
-    border: 1rpx solid #e7d4b7;
-    border-radius: 12rpx;
-  }
-}
-
-.assistant-custom,
-.assistant-summary {
-  margin-top: 24rpx;
+  color: #28483f;
   font-size: 24rpx;
   line-height: 1.6;
-}
 
-.assistant-options {
   button {
     width: 100%;
     box-sizing: border-box;
-    white-space: normal;
+    margin: 0;
+    padding: 16rpx 20rpx;
+    border: 1rpx solid #dce6e0;
+    border-radius: 14rpx;
+    background: #f6f9f7;
+    color: #28483f;
+    font-size: 24rpx;
+    line-height: 1.5;
     text-align: left;
+    white-space: normal;
     overflow-wrap: anywhere;
 
+    &.is-selected,
     &:active {
-      background: #f3e5cf;
+      border-color: #6b9281;
+      background: #e9f0ec;
     }
 
     &::after {
@@ -717,21 +753,123 @@ onShow(() => {
   }
 }
 
+.assistant-custom {
+  margin-top: 16rpx;
+  padding: 16rpx 20rpx;
+  border: 1rpx solid #dce6e0;
+  border-radius: 14rpx;
+  background: #f6f9f7;
+
+  &.is-selected {
+    border-color: #6b9281;
+    background: #e9f0ec;
+  }
+
+  .assistant-custom-title {
+    align-self: stretch;
+    width: 100%;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    color: #28483f;
+    text-align: left;
+  }
+
+  input {
+    width: 100%;
+    height: 72rpx;
+    box-sizing: border-box;
+    padding: 12rpx 16rpx;
+    border: 1rpx solid #dce6e0;
+    border-radius: 10rpx;
+    background: #fff;
+    color: #28483f;
+    font-size: 24rpx;
+  }
+
+  button {
+    align-self: flex-end;
+    width: auto;
+    padding: 10rpx 20rpx;
+    border-color: #375b4f;
+    background: #375b4f;
+    color: #fff;
+    text-align: center;
+
+    &[disabled] {
+      border-color: #dce6e0;
+      background: #e7eeea;
+      color: #879a90;
+    }
+  }
+}
+
 .assistant-summary {
-  padding: 20rpx;
-  border-radius: 16rpx;
+  margin-top: 24rpx;
+  padding: 24rpx;
+  border: 1rpx solid #e2eae5;
+  border-radius: 18rpx;
   background: #f8faf7;
-  color: $color-ink;
   overflow-wrap: anywhere;
+}
+
+.assistant-summary-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12rpx;
+
+  text {
+    padding: 4rpx 14rpx;
+    border-radius: 8rpx;
+    background: #eaf0ec;
+    color: #526d60;
+    font-size: 22rpx;
+  }
+}
+
+.assistant-summary-section {
+  display: flex;
+  flex-direction: column;
+  gap: 8rpx;
+
+  & + & {
+    padding-top: 16rpx;
+    border-top: 1rpx solid #e2eae5;
+  }
+}
+
+.assistant-summary-label {
+  color: #788b80;
+  font-size: 22rpx;
+  line-height: 1.5;
+}
+
+.assistant-summary-answer {
+  color: #28483f;
+  font-size: 26rpx;
+  font-weight: 600;
+}
+
+.assistant-summary-prompt {
+  color: #28483f;
+  font-size: 24rpx;
+  line-height: 1.7;
+  white-space: pre-wrap;
 }
 
 .assistant-summary-actions {
   display: flex;
   flex-wrap: wrap;
+  justify-content: flex-end;
   gap: 12rpx;
 
   button {
+    width: auto;
+    padding: 6rpx 16rpx;
+    background: transparent;
+    color: #526d60;
     font-size: 22rpx;
+    line-height: 1.5;
   }
 }
 
@@ -762,26 +900,22 @@ onShow(() => {
   }
 
   .assistant-summary {
-    padding: 16px;
-  }
-}
+    padding: 18px;
 
-.quote-retry {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: auto;
-  margin: 12rpx 0;
-  padding: 8rpx 16rpx;
-  border: 1rpx solid #e7d4b7;
-  border-radius: 10rpx;
-  background: #fbf4e9;
-  color: #89663e;
-  font-size: 22rpx;
-  line-height: 1.5;
+    .assistant-summary-label,
+    .assistant-summary-meta text {
+      font-size: 12px;
+    }
 
-  &::after {
-    border: 0;
+    .assistant-summary-answer,
+    .assistant-summary-prompt {
+      font-size: 14px;
+    }
+
+    .assistant-summary-actions button {
+      padding: 4px 10px;
+      font-size: 12px;
+    }
   }
 }
 
@@ -820,15 +954,15 @@ onShow(() => {
 
 .prompt-tools button,
 .suggestions button {
-  @include tap-area(64rpx);
+  @include tap-area(56rpx);
   gap: 8rpx;
   margin: 0;
-  padding: 0 16rpx;
+  padding: 0 12rpx;
   border: 1rpx solid $color-line;
   border-radius: 12rpx;
   background: $color-surface;
   color: $color-primary-deep;
-  font-size: 24rpx;
+  font-size: 22rpx;
   line-height: 1;
 }
 
@@ -841,10 +975,21 @@ onShow(() => {
   font-size: 26rpx;
 }
 
-.prompt-tools text {
+.prompt-cost {
   margin-left: auto;
-  color: $color-muted;
-  font-size: 24rpx;
+  color: $color-primary-deep;
+  font-size: 22rpx;
+  white-space: nowrap;
+
+  button {
+    min-width: 0;
+    min-height: 0;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    font-size: inherit;
+    line-height: 1.5;
+  }
 }
 
 .suggestions {
@@ -881,6 +1026,10 @@ onShow(() => {
 .previous-button {
   width: 150rpx;
   flex-shrink: 0;
+}
+
+.next-step-button {
+  white-space: nowrap;
 }
 
 @media (min-width: $breakpoint-desktop) {

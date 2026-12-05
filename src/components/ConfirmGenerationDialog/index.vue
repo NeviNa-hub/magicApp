@@ -37,27 +37,29 @@
     <text class="dialog-note">{{ note }}</text>
 
     <template #footer>
-      <app-flow-button
-        variant="secondary"
-        block
-        :disabled="loading"
-        @click="$emit('cancel')"
-      >
-        再斟酌下
-      </app-flow-button>
-      <app-flow-button
-        block
-        :loading="loading"
-        :disabled="confirmDisabled"
-        @click="$emit('confirm')"
-      >
-        {{ confirmText }}
-        <!-- #ifdef H5 -->
-        <el-icon v-if="!loading" class="confirm-icon">
-          <ArrowRight />
-        </el-icon>
-        <!-- #endif -->
-      </app-flow-button>
+      <view class="confirm-actions">
+        <app-flow-button
+          variant="secondary"
+          block
+          :disabled="loading"
+          @click="$emit('cancel')"
+        >
+          再斟酌下
+        </app-flow-button>
+        <app-flow-button
+          block
+          :loading="loading"
+          :disabled="confirmDisabled"
+          @click="$emit('confirm')"
+        >
+          {{ confirmText }}
+          <!-- #ifdef H5 -->
+          <el-icon v-if="!loading" class="confirm-icon">
+            <ArrowRight />
+          </el-icon>
+          <!-- #endif -->
+        </app-flow-button>
+      </view>
     </template>
   </app-bottom-sheet>
 </template>
@@ -97,6 +99,18 @@ defineEmits(["cancel", "confirm"]);
 </script>
 
 <style scoped lang="scss">
+.confirm-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 16rpx;
+
+  :deep(.app-flow-button) {
+    flex: none;
+    width: 100%;
+    min-height: $tap-size;
+  }
+}
+
 .dialog-meta {
   margin-top: 20rpx;
   padding: 16rpx 20rpx;
