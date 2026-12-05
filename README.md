@@ -86,8 +86,10 @@ src/
 
 <img width="450" height="1013" alt="image" src="https://github.com/user-attachments/assets/0d606c14-036a-4a06-b70f-0ddbb2fe0e87" />
 <img width="450" height="1013" alt="image" src="https://github.com/user-attachments/assets/1e802c53-323d-46a7-bb73-7b3c2d545724" />
-<img width="450" height="1013" alt="image" src="https://github.com/user-attachments/assets/580b01e0-9c24-402e-a9aa-fa7e272fe71f" />
-<img width="450" height="1013" alt="image" src="https://github.com/user-attachments/assets/d8d5147d-2c2b-4c3f-b32f-10104ee6e82b" />
+<img width="377" height="818" alt="image" src="https://github.com/user-attachments/assets/0000f78a-40fd-4165-8942-0c51fb013e85" />
+<img width="377" height="818" alt="image" src="https://github.com/user-attachments/assets/42baae60-e3bb-48b5-af1d-79155b2b74eb" />
+<img width="377" height="818" alt="image" src="https://github.com/user-attachments/assets/1566477d-a108-4f59-92e9-b27d59d65490" />
+<img width="377" height="818" alt="image" src="https://github.com/user-attachments/assets/de767643-5722-4396-b0d7-081559b0eee6" />
 
 ### 视频创作
 
