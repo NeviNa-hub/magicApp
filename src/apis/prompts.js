@@ -15,3 +15,19 @@ export const optimizePrompt = (data = {}, opt = {}) => {
     timeout: 60000,
   });
 };
+
+/**
+ * 为文字生图请求一次创作细节补问。
+ * @param {Object} data 当前提示词、画风和画幅。
+ * @param {Object} options 请求取消等配置。
+ * @returns {Promise<Object>} 问题与两个候选答案。
+ */
+export const getImageAssistantQuestion = (data, options = {}) => {
+  return request({
+    ...options,
+    url: "/prompts/image-assistant",
+    method: "POST",
+    data,
+    timeout: 60000,
+  });
+};

@@ -33,6 +33,7 @@
         <text class="meta-value">{{ estimatedTime }}</text>
       </view>
     </view>
+    <slot></slot>
     <text class="dialog-note">{{ note }}</text>
 
     <template #footer>
@@ -44,7 +45,12 @@
       >
         再斟酌下
       </app-flow-button>
-      <app-flow-button block :loading="loading" @click="$emit('confirm')">
+      <app-flow-button
+        block
+        :loading="loading"
+        :disabled="confirmDisabled"
+        @click="$emit('confirm')"
+      >
         {{ confirmText }}
         <!-- #ifdef H5 -->
         <el-icon v-if="!loading" class="confirm-icon">
@@ -83,6 +89,8 @@ defineProps({
   confirmText: { type: String, default: "确认研墨成画" },
   /** 是否正在提交任务，提交中禁用操作并展示加载状态。 */
   loading: { type: Boolean, default: false },
+  /** 是否暂时禁止确认生成。 */
+  confirmDisabled: { type: Boolean, default: false },
 });
 
 defineEmits(["cancel", "confirm"]);

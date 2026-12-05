@@ -85,11 +85,11 @@
       </app-flow-button>
       <app-flow-button
         block
-        :loading="isSubmitting"
-        :disabled="!costQuote || isOptimizing"
+        :loading="isSubmitting || isAssistantLoading"
+        :disabled="!costQuote || isOptimizing || isAssistantLoading"
         @click="handleSubmit"
       >
-        {{ isSubmitting ? "任务创建中…" : "开始研墨成画 →" }}
+        {{ isSubmitting ? "任务创建中…" : "下一步：完善创作 →" }}
       </app-flow-button>
     </template>
 
@@ -101,8 +101,41 @@
         :limit="promptLimit"
         @loading="isOptimizing = $event"
       />
+      <app-bottom-sheet
+        v-if="assistantQuestion"
+        class="image-assistant-dialog"
+        title="创作助手"
+        placement="center"
+        @close="assistantQuestion = null"
+      >
+        <text class="assistant-question">{{ assistantQuestion.question }}</text>
+        <view class="assistant-options">
+          <button
+            v-for="option in assistantQuestion.options"
+            :key="option"
+            @tap="applyAssistantChoice(option)"
+          >
+            {{ option }}
+          </button>
+          <button @tap="isOtherChoice = true">其他</button>
+        </view>
+        <view v-if="isOtherChoice" class="assistant-custom">
+          <input
+            v-model="customChoice"
+            maxlength="60"
+            placeholder="自行输入补充的细节"
+          />
+          <button
+            :disabled="!customChoice.trim()"
+            @tap="applyAssistantChoice(customChoice)"
+          >
+            使用补充内容
+          </button>
+        </view>
+      </app-bottom-sheet>
       <confirm-generation-dialog
         v-if="confirmVisible"
+        class="image-assistant-confirm"
         title="确认研墨成画"
         :cost="generationCost"
         :tokens="generationTokens"
@@ -110,9 +143,21 @@
         note="确认后按提示词实时计价扣除积分，模型未产出结果时自动退回本次积分；结果链接约 1 小时后失效，请及时保存。"
         confirm-text="确认研墨成画"
         :loading="isSubmitting"
+        :confirm-disabled="!costQuote"
         @cancel="confirmVisible = false"
         @confirm="confirmGenerate"
-      />
+      >
+        <view v-if="assistantChoice" class="assistant-summary">
+          <text>画风 {{ selectedStyle }} · 画幅 {{ draft.ratio || "1:1" }}</text>
+          <text>{{ assistantChoice.question }}</text>
+          <text>我的选择：{{ assistantChoice.answer}}</text>
+          <text>最终提示词：{{ prompt }}</text>
+          <view class="assistant-summary-actions">
+            <button @tap="reopenAssistant">修改选择</button>
+            <button v-if="!costQuote" @tap="refreshQuote">重新获取费用</button>
+          </view>
+        </view>
+      </confirm-generation-dialog>
       <generation-dialog
         v-if="progressVisible"
         title="研墨成画"
@@ -137,8 +182,8 @@
 </template>
 
 <script setup>
-import { computed, ref } from "vue";
-import { onShow } from "@dcloudio/uni-app";
+import { computed, onUnmounted, ref } from "vue";
+import { onHide, onShow } from "@dcloudio/uni-app";
 
 // #ifdef H5
 import { MagicStick, RefreshLeft } from "@element-plus/icons-vue";
@@ -151,6 +196,8 @@ import {
   clearEditingDraft,
   persistEditingDraft,
 } from "@/utils/creation-draft";
+import { getImageAssistantQuestion } from "@/apis/prompts";
+import AppBottomSheet from "@/components/AppBottomSheet/index.vue";
 import { submitImageGeneration } from "@/utils/image-generation";
 import AppConfigCard from "@/components/AppConfigCard/index.vue";
 import AppFlowButton from "@/components/AppFlowButton/index.vue";
@@ -224,6 +271,54 @@ const TASK_NOTE_TEXT = {
   [TASK_STATUS.CANCELED]: "创作已取消。",
 };
 const draft = ref(readCreationDraft(DRAFT_KEYS.image) || {});
+const isAssistantLoading = ref(false);
+const assistantQuestion = ref(null);
+const assistantChoice = ref(null);
+const isOtherChoice = ref(false);
+const customChoice = ref("");
+let assistantController = null;
+let assistantBasePrompt = "";
+let lastAssistantQuestion = null;
+
+// 页面隐藏或卸载后忽略旧请求，避免返回时弹出过期的问题。
+const cancelAssistantRequest = () => {
+  assistantController?.abort();
+};
+
+onHide(cancelAssistantRequest);
+onUnmounted(cancelAssistantRequest);
+
+// 返回本次补问，修改选择时始终从原提示词重新组合。
+const reopenAssistant = () => {
+  confirmVisible.value = false;
+  assistantQuestion.value = lastAssistantQuestion;
+};
+
+/**
+ * 将用户选择补充到原提示词，触发重新报价后进入生成确认。
+ * @param {string} answer 用户选中的创作细节。
+ * @returns {void}
+ */
+const applyAssistantChoice = (answer) => {
+  const value = answer.trim();
+  const combined = assistantBasePrompt + "，" + value;
+  if (!value || countPromptCharacters(combined) > promptLimit) {
+    uni.showToast({
+      title: "补充后超过400字，请精简提示词或补充内容",
+      icon: "none",
+    });
+    return;
+  }
+  assistantChoice.value = {
+    question: assistantQuestion.value.question,
+    answer: value,
+  };
+  prompt.value = combined;
+  refreshQuote();
+  assistantQuestion.value = null;
+  confirmVisible.value = true;
+};
+
 const confirmVisible = ref(false);
 const progressVisible = ref(false);
 const isSubmitting = ref(false);
@@ -369,12 +464,13 @@ const goBack = () => {
 };
 
 // 校验构思内容后弹出生成确认
-const handleSubmit = () => {
+const handleSubmit = async () => {
   prompt.value = normalizePromptInput(prompt.value, promptLimit);
   if (
     isSubmitting.value ||
     isSavingDraft.value ||
     isOptimizing.value ||
+    isAssistantLoading.value ||
     !costQuote.value
   ) {
     return;
@@ -390,7 +486,56 @@ const handleSubmit = () => {
     return;
   }
 
-  confirmVisible.value = true;
+  if (
+    assistantChoice.value &&
+    prompt.value === assistantBasePrompt + "，" + assistantChoice.value.answer
+  ) {
+    confirmVisible.value = true;
+    return;
+  }
+  assistantChoice.value = null;
+  isAssistantLoading.value = true;
+  assistantController = new AbortController();
+  assistantBasePrompt = prompt.value.trim();
+  const style = selectedStyle.value;
+  const ratio = draft.value.ratio || "1:1";
+  try {
+    const result = await getImageAssistantQuestion(
+      { prompt: assistantBasePrompt, style, ratio },
+      { signal: assistantController.signal },
+    );
+    if (assistantController.signal.aborted) return;
+    if (
+      prompt.value.trim() !== assistantBasePrompt ||
+      selectedStyle.value !== style ||
+      (draft.value.ratio || "1:1") !== ratio
+    ) {
+      uni.showToast({
+        title: "创作内容已修改，请重新进入下一步",
+        icon: "none",
+      });
+      return;
+    }
+    if (
+      typeof result?.question !== "string" ||
+      !result.question.trim() ||
+      !Array.isArray(result.options) ||
+      result.options.length !== 2 ||
+      result.options.some((item) => typeof item !== "string" || !item.trim()) ||
+      result.options[0] === result.options[1]
+    ) {
+      throw new Error("助手返回内容无效，请重试");
+    }
+    lastAssistantQuestion = result;
+    assistantQuestion.value = result;
+    isOtherChoice.value = false;
+    customChoice.value = "";
+  } catch (error) {
+    if (!isApiError(error) && !assistantController.signal.aborted)
+      uni.showToast({ title: "创作助手暂不可用，请重试", icon: "none" });
+  } finally {
+    isAssistantLoading.value = false;
+  }
 };
 
 // 启动任务轮询并重置当前任务状态
@@ -449,6 +594,7 @@ const confirmGenerate = async () => {
     isSubmitting.value ||
     isSavingDraft.value ||
     isOptimizing.value ||
+    isAssistantLoading.value ||
     !costQuote.value
   ) {
     return;
@@ -515,6 +661,111 @@ onShow(() => {
 </script>
 
 <style scoped lang="scss">
+.assistant-question {
+  display: block;
+  margin: 24rpx 0;
+  color: $color-ink;
+}
+
+.assistant-options,
+.assistant-custom,
+.assistant-summary {
+  display: flex;
+  flex-direction: column;
+  gap: 16rpx;
+
+  button {
+    margin: 0;
+    padding: 12rpx 20rpx;
+    border: 1rpx solid #e7d4b7;
+    border-radius: 12rpx;
+    background: #fbf4e9;
+    color: #89663e;
+    font-size: 24rpx;
+    line-height: 1.5;
+  }
+
+  input {
+    padding: 16rpx;
+    border: 1rpx solid #e7d4b7;
+    border-radius: 12rpx;
+  }
+}
+
+.assistant-custom,
+.assistant-summary {
+  margin-top: 24rpx;
+  font-size: 24rpx;
+  line-height: 1.6;
+}
+
+.assistant-options {
+  button {
+    width: 100%;
+    box-sizing: border-box;
+    white-space: normal;
+    text-align: left;
+    overflow-wrap: anywhere;
+
+    &:active {
+      background: #f3e5cf;
+    }
+
+    &::after {
+      border: 0;
+    }
+  }
+}
+
+.assistant-summary {
+  padding: 20rpx;
+  border-radius: 16rpx;
+  background: #f8faf7;
+  color: $color-ink;
+  overflow-wrap: anywhere;
+}
+
+.assistant-summary-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12rpx;
+
+  button {
+    font-size: 22rpx;
+  }
+}
+
+@media (min-width: $breakpoint-desktop) {
+  .image-assistant-confirm {
+    align-items: center;
+
+    :deep(.sheet.is-bottom) {
+      border-radius: 20px;
+    }
+  }
+
+  .assistant-question {
+    margin: 16px 0;
+    font-size: 16px;
+  }
+
+  .assistant-options,
+  .assistant-custom,
+  .assistant-summary {
+    gap: 12px;
+    font-size: 14px;
+
+    button {
+      padding: 10px 16px;
+      font-size: 14px;
+    }
+  }
+
+  .assistant-summary {
+    padding: 16px;
+  }
+}
+
 .quote-retry {
   display: inline-flex;
   align-items: center;
@@ -533,7 +784,6 @@ onShow(() => {
     border: 0;
   }
 }
-
 
 .fixed-tip {
   display: block;

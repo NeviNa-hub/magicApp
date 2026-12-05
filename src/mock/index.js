@@ -122,6 +122,14 @@ let draftSequence = 0;
 let mockProfile = { user_id: MOCK_LOGIN.user_id, username: "体验用户", account: "demo", avatar_asset_id: null };
 
 const exactRoutes = {
+  "POST /prompts/image-assistant": () =>
+    ok({
+      question: "更希望画面呈现怎样的氛围？",
+      options: [
+        "清晨薄雾，柔和光线，主体周围适当留白",
+        "暮色暖光，突出主体细节，画面层次丰富",
+      ],
+    }),
   "POST /prompts/optimize": (data) => {
     const limits = { image: 400, optimization: 200, video: 1000 };
     const limit = limits[data.task_type];
